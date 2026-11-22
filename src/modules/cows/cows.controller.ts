@@ -19,7 +19,7 @@ import {
 } from '@nestjs/swagger';
 import { CowsService } from './cows.service';
 import { FarmsService } from '../farms/farms.service';
-import { CreateCowDto, UpdateCowDto, UpdateLifecycleStatusDto, CowFilterDto, CreateExternalBullDto } from '../../dto/cow';
+import { CreateCowDto, UpdateCowDto, UpdateLifecycleStatusDto, CowFilterDto, CreateExternalBullDto, BulkImportCowsDto } from '../../dto/cow';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { CurrentUser } from '../../common/decorators';
 import { User } from '../../entities/user.entity';
@@ -45,6 +45,18 @@ export class CowsController {
     ) {
         const farmId = await this.farmsService.getDefaultFarmForUser(user.id);
         return this.cowsService.create(farmId, createCowDto, user.id);
+    }
+
+    @Post('bulk-import')
+    @ApiOperation({ summary: 'Bulk import cattle from Excel/CSV with pedigree lineage' })
+    @ApiResponse({ status: 201, description: 'Cattle batch processed successfully' })
+    @ApiResponse({ status: 400, description: 'Invalid data or empty batch' })
+    async bulkImport(
+        @Body() bulkDto: BulkImportCowsDto,
+        @CurrentUser() user: User,
+    ) {
+        const farmId = await this.farmsService.getDefaultFarmForUser(user.id);
+        return this.cowsService.bulkImport(farmId, bulkDto.cows, user.id);
     }
 
     @Get()

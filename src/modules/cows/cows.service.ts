@@ -9,7 +9,7 @@ import { Repository } from 'typeorm';
 import { Cow, CowLifecycleStatus } from '../../entities/cow.entity';
 import { CowEvent } from '../../entities/cow-event.entity';
 import { ExternalBull } from '../../entities/external-bull.entity';
-import { CreateCowDto, UpdateCowDto, UpdateLifecycleStatusDto, CowFilterDto, CreateExternalBullDto } from '../../dto/cow';
+import { CreateCowDto, UpdateCowDto, UpdateLifecycleStatusDto, CowFilterDto, CreateExternalBullDto, BulkImportCowRowDto } from '../../dto/cow';
 import { getPagination, createPaginatedResult, PaginatedResult } from '../../common/utils/pagination.utils';
 import { isFutureDate } from '../../common/utils/date.utils';
 import { FinancialTransaction } from '../../entities/financial-transaction.entity';
@@ -683,5 +683,234 @@ export class CowsService {
         }
 
         return allNodes;
+    }
+
+    /**
+     * Bulk import cattle from parsed Excel / CSV rows
+     * Supports automatic pedigree linking (motherTagId, sireTagId, aiSireRegNo)
+     */
+    async bulkImport(
+        farmId: string,
+        rows: BulkImportCowRowDto[],
+        userId: string,
+    ): Promise<{
+        totalRows: number;
+        createdCount: number;
+        updatedCount: number;
+        skippedCount: number;
+        errorCount: number;
+        errors: Array<{ row: number; tagId?: string; message: string }>;
+        pedigreeLinkedCount: number;
+    }> {
+        if (!rows || rows.length === 0) {
+            throw new BadRequestException('No rows provided for import');
+        }
+
+        const errors: Array<{ row: number; tagId?: string; message: string }> = [];
+        let createdCount = 0;
+        let updatedCount = 0;
+        let skippedCount = 0;
+        let pedigreeLinkedCount = 0;
+
+        // 1. Fetch existing cattle and external bulls for this farm
+        const [existingCows, existingExternalBulls] = await Promise.all([
+            this.cowRepository.find({ where: { farmId } }),
+            this.externalBullRepository.find({ where: { farmId } }),
+        ]);
+
+        const tagToCowMap = new Map<string, Cow>();
+        for (const c of existingCows) {
+            tagToCowMap.set(c.tagId.toLowerCase().trim(), c);
+        }
+
+        const regToBullMap = new Map<string, ExternalBull>();
+        for (const b of existingExternalBulls) {
+            regToBullMap.set(b.registrationNo.toLowerCase().trim(), b);
+        }
+
+        // Helper date parser
+        const parseDateSafe = (val: any): Date | null => {
+            if (!val) return null;
+            if (val instanceof Date && !isNaN(val.getTime())) return val;
+            const parsed = new Date(val);
+            return !isNaN(parsed.getTime()) ? parsed : null;
+        };
+
+        // Helper gender normalizer
+        const normalizeGender = (val: string): 'male' | 'female' => {
+            const lower = (val || '').toLowerCase().trim();
+            if (lower === 'male' || lower === 'm' || lower === 'bull') return 'male';
+            return 'female';
+        };
+
+        // Helper status normalizer
+        const normalizeStatus = (val?: string): CowLifecycleStatus => {
+            const lower = (val || '').toLowerCase().trim();
+            if (lower === 'sold') return 'sold';
+            if (lower === 'deceased' || lower === 'dead') return 'deceased';
+            return 'active';
+        };
+
+        // ==========================================
+        // PASS 1: Create External Bulls & Upsert Cattle
+        // ==========================================
+        const validRows: Array<{ index: number; row: BulkImportCowRowDto; cow: Cow }> = [];
+
+        for (let i = 0; i < rows.length; i++) {
+            const rowNumber = i + 1;
+            const row = rows[i];
+
+            const rawTagId = (row.tagId || '').toString().trim();
+            if (!rawTagId) {
+                errors.push({ row: rowNumber, message: 'Tag ID is required and cannot be empty' });
+                continue;
+            }
+
+            const normalizedTagKey = rawTagId.toLowerCase();
+            const dob = parseDateSafe(row.dateOfBirth);
+            if (!dob) {
+                errors.push({ row: rowNumber, tagId: rawTagId, message: `Invalid date of birth: "${row.dateOfBirth}"` });
+                continue;
+            }
+
+            // Create External Bull if AI registration # provided and not yet created
+            const aiReg = (row.aiSireRegNo || '').toString().trim();
+            if (aiReg) {
+                const aiKey = aiReg.toLowerCase();
+                if (!regToBullMap.has(aiKey)) {
+                    try {
+                        const newBull = this.externalBullRepository.create({
+                            farmId,
+                            registrationNo: aiReg,
+                            name: row.aiSireName?.trim() || aiReg,
+                            breed: row.aiSireBreed?.trim() || null,
+                            source: 'Bulk Import',
+                            createdBy: userId,
+                        });
+                        const savedBull = await this.externalBullRepository.save(newBull);
+                        regToBullMap.set(aiKey, savedBull);
+                    } catch (e: any) {
+                        // ignore if created in parallel
+                    }
+                }
+            }
+
+            const gender = normalizeGender(row.gender);
+            const status = normalizeStatus(row.lifecycleStatus);
+            const acqDate = parseDateSafe(row.acquisitionDate) || dob;
+            const bornOnFarm = row.bornOnFarm !== undefined ? Boolean(row.bornOnFarm) : true;
+            const acqSource = row.acquisitionSource?.trim() || (bornOnFarm ? 'Born on farm' : null);
+            const acqCost = row.acquisitionCost ? Number(row.acquisitionCost) : null;
+            const breed = row.breed?.trim() || null;
+            const name = row.name?.trim() || null;
+
+            try {
+                let cow: Cow;
+                if (tagToCowMap.has(normalizedTagKey)) {
+                    // Existing cow -> Update profile details
+                    cow = tagToCowMap.get(normalizedTagKey)!;
+                    cow.name = name || cow.name;
+                    cow.gender = gender;
+                    cow.breed = breed || cow.breed;
+                    cow.dateOfBirth = dob;
+                    cow.acquisitionDate = acqDate;
+                    cow.acquisitionSource = acqSource || cow.acquisitionSource;
+                    cow.acquisitionCost = acqCost !== null ? acqCost : cow.acquisitionCost;
+                    cow.lifecycleStatus = status;
+                    cow.bornOnFarm = bornOnFarm;
+                    cow = await this.cowRepository.save(cow);
+                    updatedCount++;
+                } else {
+                    // New cow -> Insert
+                    cow = this.cowRepository.create({
+                        farmId,
+                        tagId: rawTagId,
+                        name,
+                        gender,
+                        breed,
+                        dateOfBirth: dob,
+                        acquisitionDate: acqDate,
+                        acquisitionSource: acqSource,
+                        acquisitionCost: acqCost,
+                        lifecycleStatus: status,
+                        bornOnFarm,
+                        createdBy: userId,
+                    });
+                    cow = await this.cowRepository.save(cow);
+                    tagToCowMap.set(normalizedTagKey, cow);
+                    createdCount++;
+                }
+
+                validRows.push({ index: rowNumber, row, cow });
+            } catch (err: any) {
+                errors.push({
+                    row: rowNumber,
+                    tagId: rawTagId,
+                    message: err?.message || 'Failed to save cattle record',
+                });
+            }
+        }
+
+        // ==========================================
+        // PASS 2: Link Pedigree (Mother, Sire, AI)
+        // ==========================================
+        for (const item of validRows) {
+            const { row, cow } = item;
+            let needsSave = false;
+
+            // 1. Link Mother (Dam)
+            const motherTag = (row.motherTagId || '').toString().trim();
+            if (motherTag) {
+                const motherCow = tagToCowMap.get(motherTag.toLowerCase());
+                if (motherCow && motherCow.id !== cow.id) {
+                    cow.motherId = motherCow.id;
+                    needsSave = true;
+                    pedigreeLinkedCount++;
+                }
+            }
+
+            // 2. Link Breeding Method & Sire
+            const aiReg = (row.aiSireRegNo || '').toString().trim();
+            const sireTag = (row.sireTagId || '').toString().trim();
+            const methodUpper = (row.breedingMethod || '').toUpperCase().trim();
+
+            if (aiReg || methodUpper === 'AI') {
+                cow.breedingMethod = 'AI';
+                if (aiReg) {
+                    const extBull = regToBullMap.get(aiReg.toLowerCase());
+                    if (extBull) {
+                        cow.externalSireId = extBull.id;
+                        needsSave = true;
+                        pedigreeLinkedCount++;
+                    }
+                }
+            } else if (sireTag) {
+                const sireCow = tagToCowMap.get(sireTag.toLowerCase());
+                if (sireCow && sireCow.id !== cow.id) {
+                    cow.sireId = sireCow.id;
+                    cow.breedingMethod = 'NATURAL';
+                    needsSave = true;
+                    pedigreeLinkedCount++;
+                }
+            }
+
+            if (needsSave) {
+                try {
+                    await this.cowRepository.save(cow);
+                } catch (e: any) {
+                    // If cycle or constraint fails, continue safely
+                }
+            }
+        }
+
+        return {
+            totalRows: rows.length,
+            createdCount,
+            updatedCount,
+            skippedCount,
+            errorCount: errors.length,
+            errors,
+            pedigreeLinkedCount,
+        };
     }
 }
