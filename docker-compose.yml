@@ -31,6 +31,12 @@ services:
       - DB_DATABASE=mycowfarm
     depends_on:
       - postgres
+    networks:
+      - default
+      - proxy
 
 volumes:
   postgres_data:
+networks:
+  proxy:
+    external: true
