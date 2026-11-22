@@ -69,8 +69,12 @@ export class UsersController {
     @ApiOperation({ summary: 'Get all users (admin only)' })
     @ApiResponse({ status: 200, description: 'List of all users' })
     async getAllUsers(@CurrentUser() user: User) {
-        if (user.globalRole !== 'super_admin' && user.globalRole !== 'admin') {
-            throw new ForbiddenException('Only admins can view all users');
+        if (
+            user.globalRole !== 'super_admin' &&
+            user.globalRole !== 'admin' &&
+            user.globalRole !== 'sub_admin'
+        ) {
+            throw new ForbiddenException('Only administrators can view all users');
         }
         return this.usersService.findAll();
     }

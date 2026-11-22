@@ -48,6 +48,7 @@ export class SeedController {
                 password: passwordHash,
                 name: 'Rajesh Patil',
                 phone: '+91 9876543210',
+                globalRole: 'super_admin',
                 languagePreference: 'en',
             });
 
