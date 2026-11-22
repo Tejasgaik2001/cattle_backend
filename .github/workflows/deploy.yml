@@ -18,8 +18,27 @@ jobs:
           key: ${{ secrets.SSH_PRIVATE_KEY }}
           port: ${{ secrets.SSH_PORT || 22 }}
           script: |
+            set -e
+            echo "Navigating to backend project directory..."
             cd /opt/cattle_management/cattle_backend
+
+            echo "Pulling latest code from origin/master..."
             git fetch origin master
             git reset --hard origin/master
-            docker compose up -d --build
-            docker image prune -f
+
+            echo "Validating Docker Compose configuration..."
+            docker compose config -q
+
+            echo "Building and deploying only the backend application service..."
+            docker compose up -d --build --no-deps app
+
+            echo "Waiting 5 seconds for service initialization..."
+            sleep 5
+
+            echo "Verifying mycowfarm-api container is running..."
+            if [ "$(docker inspect -f '{{.State.Running}}' mycowfarm-api 2>/dev/null)" != "true" ]; then
+              echo "Deployment failed: mycowfarm-api container is not running."
+              exit 1
+            fi
+
+            echo "Backend deployment verified successfully! Service mycowfarm-api is active and running."
