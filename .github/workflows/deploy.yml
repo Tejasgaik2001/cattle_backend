@@ -17,25 +17,27 @@ jobs:
           username: ${{ secrets.SSH_USER }}
           key: ${{ secrets.SSH_PRIVATE_KEY }}
           port: ${{ secrets.SSH_PORT || 22 }}
+
           script: |
             set -e
 
             cd /opt/cattle_management/cattle_backend
 
+            echo "Pulling latest code..."
             git fetch origin master
             git reset --hard origin/master
 
-            sudo -n docker compose config -q
+            echo "Deploying backend..."
+            sudo -n /usr/local/bin/deploy-cattle backend
 
-            sudo -n docker compose up -d --build --no-deps app
-
-            echo "Waiting for backend..."
+            echo "Waiting for backend health..."
 
             for i in $(seq 1 30); do
               if curl -fsS http://127.0.0.1:3005/api/docs > /dev/null; then
                 echo "Backend deployment successful!"
                 exit 0
               fi
+
               sleep 2
             done
 
