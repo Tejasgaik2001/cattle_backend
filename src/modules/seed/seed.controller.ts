@@ -141,6 +141,7 @@ export class SeedController {
                     await this.milkRepo.save({
                         id: uuidv4(),
                         cowId: cow.id,
+                        farmId: farm.id,
                         date,
                         milkingTime: 'AM',
                         amount: 8 + Math.random() * 6,
@@ -150,6 +151,7 @@ export class SeedController {
                     await this.milkRepo.save({
                         id: uuidv4(),
                         cowId: cow.id,
+                        farmId: farm.id,
                         date,
                         milkingTime: 'PM',
                         amount: 6 + Math.random() * 5,
