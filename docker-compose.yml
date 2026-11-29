@@ -1,20 +1,22 @@
-version: '3.8'
-
 services:
   postgres:
     image: postgres:15-alpine
     container_name: mycowfarm-db
     restart: unless-stopped
     environment:
-      POSTGRES_USER: postgres
-      POSTGRES_PASSWORD: postgres
+      POSTGRES_USER: cattle_app
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
       POSTGRES_DB: mycowfarm
-    ports:
-      - '5433:5432'
     volumes:
       - postgres_data:/var/lib/postgresql/data
+    networks:
+      - internal
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U cattle_app -d mycowfarm"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
 
-  # Backend service (optional - for full containerized deployment)
   app:
     build:
       context: .
@@ -22,21 +24,27 @@ services:
     container_name: mycowfarm-api
     restart: unless-stopped
     ports:
-      - '3005:3000'
+      - "127.0.0.1:3005:3000"
     environment:
-      - DB_HOST=postgres
-      - DB_PORT=5432
-      - DB_USERNAME=postgres
-      - DB_PASSWORD=postgres
-      - DB_DATABASE=mycowfarm
+      DB_HOST: postgres
+      DB_PORT: 5432
+      DB_USERNAME: cattle_app
+      DB_PASSWORD: ${DB_PASSWORD}
+      DB_DATABASE: mycowfarm
+      JWT_SECRET: ${JWT_SECRET}
+      JWT_ACCESS_EXPIRATION: 15m
+      JWT_REFRESH_EXPIRATION: 7d
+      NODE_ENV: production
+      PORT: 3000
     depends_on:
-      - postgres
+      postgres:
+        condition: service_healthy
     networks:
-      - default
-      - proxy
+      - internal
 
 volumes:
   postgres_data:
+
 networks:
-  proxy:
-    external: true
+  internal:
+    driver: bridge
