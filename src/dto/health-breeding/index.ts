@@ -22,26 +22,76 @@ export class HealthBreedingTask {
     @ApiProperty()
     id: string;
 
-    @ApiProperty()
-    cowId: string;
+    @ApiPropertyOptional({ nullable: true })
+    cowId: string | null;
 
-    @ApiProperty()
-    cowTagId: string;
+    @ApiPropertyOptional({ nullable: true })
+    cowTagId: string | null;
 
     @ApiProperty({ nullable: true })
     cowName: string | null;
 
-    @ApiProperty({ enum: ['VACCINATION_DUE', 'HEALTH_FOLLOWUP', 'PREGNANCY_CHECK', 'CALVING_EXPECTED', 'BREEDING_RECOMMENDATION'] })
-    taskType: 'VACCINATION_DUE' | 'HEALTH_FOLLOWUP' | 'PREGNANCY_CHECK' | 'CALVING_EXPECTED' | 'BREEDING_RECOMMENDATION';
+    @ApiProperty({ enum: ['VACCINATION_DUE', 'HEALTH_FOLLOWUP', 'PREGNANCY_CHECK', 'CALVING_EXPECTED', 'BREEDING_RECOMMENDATION', 'CUSTOM_REMINDER'] })
+    taskType: 'VACCINATION_DUE' | 'HEALTH_FOLLOWUP' | 'PREGNANCY_CHECK' | 'CALVING_EXPECTED' | 'BREEDING_RECOMMENDATION' | 'CUSTOM_REMINDER';
 
     @ApiProperty()
     dueDate: string;
+
+    @ApiPropertyOptional({ nullable: true })
+    dueTime?: string | null;
 
     @ApiProperty({ enum: ['high', 'medium', 'low'] })
     urgency: 'high' | 'medium' | 'low';
 
     @ApiProperty()
     message: string;
+
+    @ApiPropertyOptional()
+    isCustom?: boolean;
+
+    @ApiPropertyOptional()
+    isCompleted?: boolean;
+
+    @ApiPropertyOptional()
+    category?: string;
+
+    @ApiPropertyOptional({ nullable: true })
+    notes?: string | null;
+}
+
+export class CreateReminderDto {
+    @ApiProperty({ example: 'FMD Booster Vaccination' })
+    @IsString()
+    title: string;
+
+    @ApiPropertyOptional({ description: 'Optional Cow UUID if specific to an animal' })
+    @IsOptional()
+    @IsUUID()
+    cowId?: string;
+
+    @ApiPropertyOptional({ enum: ['VACCINATION', 'HEALTH_CHECK', 'BREEDING', 'GENERAL'], default: 'GENERAL' })
+    @IsOptional()
+    @IsEnum(['VACCINATION', 'HEALTH_CHECK', 'BREEDING', 'GENERAL'])
+    category?: 'VACCINATION' | 'HEALTH_CHECK' | 'BREEDING' | 'GENERAL';
+
+    @ApiProperty({ example: '2026-12-20' })
+    @IsDateString()
+    dueDate: string;
+
+    @ApiPropertyOptional({ example: '09:30' })
+    @IsOptional()
+    @IsString()
+    dueTime?: string;
+
+    @ApiPropertyOptional({ enum: ['high', 'medium', 'low'], default: 'medium' })
+    @IsOptional()
+    @IsEnum(['high', 'medium', 'low'])
+    urgency?: 'high' | 'medium' | 'low';
+
+    @ApiPropertyOptional()
+    @IsOptional()
+    @IsString()
+    notes?: string;
 }
 
 // ─── Cow Health & Breeding List ────────────────────────────────────────────

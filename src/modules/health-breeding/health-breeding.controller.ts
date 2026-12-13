@@ -2,6 +2,8 @@ import {
     Controller,
     Get,
     Post,
+    Patch,
+    Delete,
     Body,
     Param,
     UseGuards,
@@ -26,6 +28,7 @@ import {
     CreateHealthRecordDto,
     CreateBreedingEventDto,
     CreateVaccinationRecordDto,
+    CreateReminderDto,
 } from '../../dto';
 
 @ApiTags('Health & Breeding')
@@ -119,5 +122,39 @@ export class HealthBreedingController {
     ) {
         const farmId = await this.farmsService.getDefaultFarmForUser(user.id);
         return this.healthBreedingService.createVaccinationRecord(farmId, dto, user.id);
+    }
+
+    @Post('reminders')
+    @ApiOperation({ summary: 'Create a custom upcoming task or scheduled reminder' })
+    @ApiResponse({ status: 201, description: 'Reminder created' })
+    async createReminder(
+        @Body() dto: CreateReminderDto,
+        @CurrentUser() user: User,
+    ) {
+        const farmId = await this.farmsService.getDefaultFarmForUser(user.id);
+        return this.healthBreedingService.createReminder(farmId, dto, user.id);
+    }
+
+    @Patch('reminders/:id/complete')
+    @ApiOperation({ summary: 'Mark a custom reminder as completed' })
+    @ApiResponse({ status: 200, description: 'Reminder marked as completed' })
+    async completeReminder(
+        @Param('id') id: string,
+        @CurrentUser() user: User,
+    ) {
+        const farmId = await this.farmsService.getDefaultFarmForUser(user.id);
+        return this.healthBreedingService.completeReminder(farmId, id);
+    }
+
+    @Delete('reminders/:id')
+    @ApiOperation({ summary: 'Delete a custom reminder' })
+    @ApiResponse({ status: 200, description: 'Reminder deleted' })
+    async deleteReminder(
+        @Param('id') id: string,
+        @CurrentUser() user: User,
+    ) {
+        const farmId = await this.farmsService.getDefaultFarmForUser(user.id);
+        await this.healthBreedingService.deleteReminder(farmId, id);
+        return { message: 'Reminder deleted successfully' };
     }
 }

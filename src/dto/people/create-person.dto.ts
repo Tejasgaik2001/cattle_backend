@@ -6,7 +6,7 @@ import {
 } from 'class-validator';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 
-const PERSON_ROLES = ['owner', 'family', 'worker'] as const;
+const PERSON_ROLES = ['owner', 'family', 'worker', 'external'] as const;
 
 export class CreatePersonDto {
     @ApiProperty({ example: 'Tejas', description: 'Name of the person' })
@@ -21,8 +21,8 @@ export class CreatePersonDto {
         default: 'worker',
     })
     @IsOptional()
-    @IsIn(PERSON_ROLES, { message: 'Role must be owner, family, or worker' })
-    role?: 'owner' | 'family' | 'worker';
+    @IsIn(PERSON_ROLES, { message: 'Role must be owner, family, worker, or external' })
+    role?: 'owner' | 'family' | 'worker' | 'external';
 
     @ApiPropertyOptional({ example: 'Helps with feeding', description: 'Optional notes' })
     @IsOptional()

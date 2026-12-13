@@ -3,6 +3,7 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { Cow } from '../../entities/cow.entity';
 import { CowEvent, HealthMetadata, BreedingMetadata, VaccinationMetadata } from '../../entities/cow-event.entity';
+import { FarmReminder } from '../../entities/farm-reminder.entity';
 import {
     HealthBreedingOverview,
     HealthBreedingTask,
@@ -12,6 +13,7 @@ import {
     CreateHealthRecordDto,
     CreateBreedingEventDto,
     CreateVaccinationRecordDto,
+    CreateReminderDto,
 } from '../../dto';
 
 @Injectable()
@@ -23,6 +25,8 @@ export class HealthBreedingService {
         private readonly cowRepository: Repository<Cow>,
         @InjectRepository(CowEvent)
         private readonly eventRepository: Repository<CowEvent>,
+        @InjectRepository(FarmReminder)
+        private readonly reminderRepository: Repository<FarmReminder>,
     ) { }
 
     // ─────────────────────────────────────────────────────────────────────────
@@ -186,7 +190,81 @@ export class HealthBreedingService {
             }
         }
 
-        return tasks.sort((a, b) => new Date(a.dueDate).getTime() - new Date(b.dueDate).getTime());
+        // Merge user-created custom reminders (pending)
+        const customReminders = await this.reminderRepository.find({
+            where: { farmId, isCompleted: false },
+            relations: ['cow'],
+            order: { dueDate: 'ASC', dueTime: 'ASC' },
+        });
+
+        for (const rem of customReminders) {
+            const isOverdue = rem.dueDate < todayStr;
+            tasks.push({
+                id: rem.id,
+                cowId: rem.cowId,
+                cowTagId: rem.cow?.tagId ?? null,
+                cowName: rem.cow?.name ?? null,
+                taskType: 'CUSTOM_REMINDER',
+                dueDate: rem.dueDate,
+                dueTime: rem.dueTime,
+                urgency: isOverdue ? 'high' : rem.urgency,
+                message: rem.cow ? `${rem.title} (${rem.cow.tagId})` : rem.title,
+                isCustom: true,
+                isCompleted: rem.isCompleted,
+                category: rem.category,
+                notes: rem.notes,
+            });
+        }
+
+        return tasks.sort((a, b) => {
+            const aKey = `${a.dueDate}T${a.dueTime || '23:59'}`;
+            const bKey = `${b.dueDate}T${b.dueTime || '23:59'}`;
+            return aKey.localeCompare(bKey);
+        });
+    }
+
+    async createReminder(farmId: string, dto: CreateReminderDto, userId: string): Promise<FarmReminder> {
+        if (dto.cowId) {
+            const cow = await this.cowRepository.findOne({ where: { id: dto.cowId, farmId } });
+            if (!cow) {
+                throw new NotFoundException(`Cow ${dto.cowId} not found in this farm`);
+            }
+        }
+
+        const reminder = this.reminderRepository.create({
+            farmId,
+            cowId: dto.cowId || null,
+            title: dto.title.trim(),
+            category: dto.category || 'GENERAL',
+            dueDate: dto.dueDate.split('T')[0],
+            dueTime: dto.dueTime?.trim() || null,
+            urgency: dto.urgency || 'medium',
+            notes: dto.notes?.trim() || null,
+            isCompleted: false,
+            createdBy: userId,
+        });
+
+        return this.reminderRepository.save(reminder);
+    }
+
+    async completeReminder(farmId: string, reminderId: string): Promise<FarmReminder> {
+        const reminder = await this.reminderRepository.findOne({
+            where: { id: reminderId, farmId },
+        });
+        if (!reminder) {
+            throw new NotFoundException(`Reminder ${reminderId} not found`);
+        }
+
+        reminder.isCompleted = true;
+        reminder.completedAt = new Date();
+        return this.reminderRepository.save(reminder);
+    }
+
+    async deleteReminder(farmId: string, reminderId: string): Promise<void> {
+        const result = await this.reminderRepository.delete({ id: reminderId, farmId });
+        if (!result.affected) {
+            throw new NotFoundException(`Reminder ${reminderId} not found`);
+        }
     }
 
     // ─────────────────────────────────────────────────────────────────────────

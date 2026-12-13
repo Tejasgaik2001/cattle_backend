@@ -10,7 +10,7 @@ import { Farm } from './farm.entity';
 import { MemberDue } from './member-due.entity';
 
 
-export type PersonRole = 'owner' | 'family' | 'worker';
+export type PersonRole = 'owner' | 'family' | 'worker' | 'external';
 
 /**
  * Represents a person (owner, family member, or worker) who can be
