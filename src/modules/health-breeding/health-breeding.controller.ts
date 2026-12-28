@@ -29,6 +29,7 @@ import {
     CreateBreedingEventDto,
     CreateVaccinationRecordDto,
     CreateReminderDto,
+    DismissTasksDto,
 } from '../../dto';
 
 @ApiTags('Health & Breeding')
@@ -156,5 +157,28 @@ export class HealthBreedingController {
         const farmId = await this.farmsService.getDefaultFarmForUser(user.id);
         await this.healthBreedingService.deleteReminder(farmId, id);
         return { message: 'Reminder deleted successfully' };
+    }
+
+    @Post('tasks/dismiss')
+    @ApiOperation({ summary: 'Mark one or more upcoming tasks/alerts as read so they do not appear again' })
+    @ApiResponse({ status: 200, description: 'Tasks marked as read' })
+    async dismissTasks(
+        @Body() dto: DismissTasksDto,
+        @CurrentUser() user: User,
+    ) {
+        const farmId = await this.farmsService.getDefaultFarmForUser(user.id);
+        await this.healthBreedingService.dismissTasks(farmId, dto.taskIds, user.id);
+        return { message: 'Tasks marked as read' };
+    }
+
+    @Post('tasks/restore')
+    @ApiOperation({ summary: 'Restore previously dismissed upcoming tasks/alerts' })
+    @ApiResponse({ status: 200, description: 'Tasks restored' })
+    async restoreTasks(
+        @CurrentUser() user: User,
+    ) {
+        const farmId = await this.farmsService.getDefaultFarmForUser(user.id);
+        await this.healthBreedingService.restoreDismissedTasks(farmId);
+        return { message: 'Tasks restored' };
     }
 }

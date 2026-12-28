@@ -6,6 +6,7 @@ import {
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { CowEvent, CowEventType, VaccinationMetadata, BreedingMetadata, HealthMetadata } from '../../entities/cow-event.entity';
+import { DismissedTask } from '../../entities/dismissed-task.entity';
 import { CreateCowEventDto, UpdateCowEventDto } from '../../dto/cow-event';
 import { isFutureDate } from '../../common/utils/date.utils';
 import { getPagination, createPaginatedResult, PaginatedResult } from '../../common/utils/pagination.utils';
@@ -15,6 +16,8 @@ export class CowEventsService {
     constructor(
         @InjectRepository(CowEvent)
         private cowEventRepository: Repository<CowEvent>,
+        @InjectRepository(DismissedTask)
+        private dismissedTaskRepository: Repository<DismissedTask>,
     ) { }
 
     /**
@@ -340,8 +343,12 @@ export class CowEventsService {
             }
         });
 
+        const dismissedRows = await this.dismissedTaskRepository.find({ where: { farmId } });
+        const dismissedSet = new Set(dismissedRows.map((d) => d.taskId));
+        const visibleTasks = tasks.filter((t) => !dismissedSet.has(t.id));
+
         // Sort by due date ASC, urgency high first
-        return tasks.sort((a, b) => {
+        return visibleTasks.sort((a, b) => {
             if (a.dueDate !== b.dueDate) {
                 return a.dueDate.localeCompare(b.dueDate);
             }

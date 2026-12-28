@@ -4,6 +4,7 @@ import { Repository } from 'typeorm';
 import { Cow } from '../../entities/cow.entity';
 import { CowEvent, HealthMetadata, BreedingMetadata, VaccinationMetadata } from '../../entities/cow-event.entity';
 import { FarmReminder } from '../../entities/farm-reminder.entity';
+import { DismissedTask } from '../../entities/dismissed-task.entity';
 import {
     HealthBreedingOverview,
     HealthBreedingTask,
@@ -27,6 +28,8 @@ export class HealthBreedingService {
         private readonly eventRepository: Repository<CowEvent>,
         @InjectRepository(FarmReminder)
         private readonly reminderRepository: Repository<FarmReminder>,
+        @InjectRepository(DismissedTask)
+        private readonly dismissedTaskRepository: Repository<DismissedTask>,
     ) { }
 
     // ─────────────────────────────────────────────────────────────────────────
@@ -216,11 +219,40 @@ export class HealthBreedingService {
             });
         }
 
-        return tasks.sort((a, b) => {
+        const dismissedRows = await this.dismissedTaskRepository.find({ where: { farmId } });
+        const dismissedSet = new Set(dismissedRows.map((d) => d.taskId));
+        const visibleTasks = tasks.filter((t) => !dismissedSet.has(t.id));
+
+        return visibleTasks.sort((a, b) => {
             const aKey = `${a.dueDate}T${a.dueTime || '23:59'}`;
             const bKey = `${b.dueDate}T${b.dueTime || '23:59'}`;
             return aKey.localeCompare(bKey);
         });
+    }
+
+    async dismissTasks(farmId: string, taskIds: string[], userId: string): Promise<void> {
+        if (!taskIds || taskIds.length === 0) return;
+
+        const existing = await this.dismissedTaskRepository.find({ where: { farmId } });
+        const existingSet = new Set(existing.map((e) => e.taskId));
+
+        const toInsert = taskIds
+            .filter((id) => id && !existingSet.has(id))
+            .map((taskId) =>
+                this.dismissedTaskRepository.create({
+                    farmId,
+                    taskId,
+                    createdBy: userId,
+                }),
+            );
+
+        if (toInsert.length > 0) {
+            await this.dismissedTaskRepository.save(toInsert);
+        }
+    }
+
+    async restoreDismissedTasks(farmId: string): Promise<void> {
+        await this.dismissedTaskRepository.delete({ farmId });
     }
 
     async createReminder(farmId: string, dto: CreateReminderDto, userId: string): Promise<FarmReminder> {

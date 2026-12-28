@@ -5,11 +5,12 @@ import { HealthBreedingController } from './health-breeding.controller';
 import { Cow } from '../../entities/cow.entity';
 import { CowEvent } from '../../entities/cow-event.entity';
 import { FarmReminder } from '../../entities/farm-reminder.entity';
+import { DismissedTask } from '../../entities/dismissed-task.entity';
 import { FarmsModule } from '../farms/farms.module';
 
 @Module({
     imports: [
-        TypeOrmModule.forFeature([Cow, CowEvent, FarmReminder]),
+        TypeOrmModule.forFeature([Cow, CowEvent, FarmReminder, DismissedTask]),
         FarmsModule,
     ],
     controllers: [HealthBreedingController],

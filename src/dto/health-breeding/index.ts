@@ -94,6 +94,13 @@ export class CreateReminderDto {
     notes?: string;
 }
 
+export class DismissTasksDto {
+    @ApiProperty({ type: [String] })
+    @IsArray()
+    @IsString({ each: true })
+    taskIds: string[];
+}
+
 // ─── Cow Health & Breeding List ────────────────────────────────────────────
 
 export class CowHealthBreedingRow {

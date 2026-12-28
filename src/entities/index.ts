@@ -14,3 +14,4 @@ export * from './member-due.entity';
 export * from './financial-category.entity';
 export * from './external-bull.entity';
 export * from './farm-reminder.entity';
+export * from './dismissed-task.entity';
